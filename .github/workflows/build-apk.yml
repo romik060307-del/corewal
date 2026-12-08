@@ -20,7 +20,16 @@ jobs:
 
       - name: Ekstrak source
         run: |
-          unzip -q Cowrelaa-Source.zip
+          # Cari zip di mana pun di repo (nama boleh bertambah, mis. "Cowrelaa-Source (1).zip").
+          zipfile=$(find . -maxdepth 4 -type f -iname 'Cowrelaa-Source*.zip' -not -path './.git/*' | sort | head -n 1)
+          if [ -z "$zipfile" ]; then
+            echo "ERROR: Cowrelaa-Source.zip tidak ada di repo. Unggah zip-nya ke repo (root), lalu jalankan lagi."
+            echo "Isi repo saat ini:"
+            find . -maxdepth 3 -not -path './.git/*' | sort
+            exit 1
+          fi
+          echo "Memakai: $zipfile ($(du -h "$zipfile" | cut -f1))"
+          unzip -q -o "$zipfile"
           test -f Cowrelaa/Cargo.toml || { echo "Cowrelaa/Cargo.toml tidak ada setelah ekstrak"; exit 1; }
 
       - uses: dtolnay/rust-toolchain@1.97.0
