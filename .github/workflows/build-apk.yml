@@ -1,0 +1,68 @@
+name: Build Cowrelaa APK
+
+# Repo ini cukup berisi dua hal:
+#   1. Cowrelaa-Source.zip
+#   2. file workflow ini (.github/workflows/build-apk.yml)
+# Jalankan lewat tab Actions > "Build Cowrelaa APK" > Run workflow
+# (atau otomatis setiap kali ada commit baru).
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Ekstrak source
+        run: |
+          unzip -q Cowrelaa-Source.zip
+          test -f Cowrelaa/Cargo.toml || { echo "Cowrelaa/Cargo.toml tidak ada setelah ekstrak"; exit 1; }
+
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Cowrelaa
+          key: cowrelaa-android
+
+      # Kunci tanda tangan disimpan di cache supaya APK baru bisa dipasang
+      # menimpa APK lama. Jika cache terhapus, uninstall dulu APK lama.
+      - name: Pulihkan kunci tanda tangan
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: cowrelaa-keystore-v1
+
+      - name: Build APK
+        working-directory: Cowrelaa
+        env:
+          ANDROID_ABIS: arm64-v8a
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK $ANDROID_NDK_HOME, SDK $ANDROID_HOME"
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" >/dev/null
+          fi
+          sh scripts/android/build-apk.sh
+          ls -la dist-android/*.apk
+
+      - name: Periksa isi APK
+        working-directory: Cowrelaa
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+          "$bt/aapt2" dump badging dist-android/Cowrelaa.apk | grep -E "^package:|application-label:|uses-permission|native-code|minSdkVersion|targetSdkVersion" || true
+          echo "--- uses-permission di atas harus hanya INTERNET (untuk AI bawaan) ---"
+          sha256sum dist-android/Cowrelaa.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cowrelaa-apk
+          path: Cowrelaa/dist-android/Cowrelaa.apk
+          if-no-files-found: error
